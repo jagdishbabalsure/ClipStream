@@ -1,0 +1,198 @@
+name: clipstream
+services:
+  mysql:
+    image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Generate a local .env first}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:?Generate a local .env first}
+      VIDEO_DB_PASSWORD: ${VIDEO_DB_PASSWORD:?Generate a local .env first}
+      FEED_DB_PASSWORD: ${FEED_DB_PASSWORD:?Generate a local .env first}
+      ENGAGEMENT_DB_PASSWORD: ${ENGAGEMENT_DB_PASSWORD:?Generate a local .env first}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Generate a local .env first}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infrastructure/mysql/01-schemas.sh:/docker-entrypoint-initdb.d/01-schemas.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u root -e "SELECT 1"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1g
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [redis-server, --save, "", --appendonly, "no", --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 128m
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine@sha256:0536ef62227b73fa6930a8533b96f1f957a638010a5e04f3e770ba74c646dbf9
+    environment:
+      RABBITMQ_DEFAULT_USER: clipstream
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Generate a local .env first}
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    ports:
+      - 127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 768m
+  api-gateway:
+    ports:
+      - 127.0.0.1:${GATEWAY_PORT:-18080}:8080
+    build:
+      context: .
+      dockerfile: backend/api-gateway/Dockerfile
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55.0 -XX:ActiveProcessorCount=2 -Duser.timezone=UTC
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, -o, /dev/null, 'http://127.0.0.1:8080/actuator/health']
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+    restart: on-failure
+    mem_limit: 512m
+  user-service:
+    volumes:
+      - identity-keys:/srv/clipstream/identity
+    build:
+      context: .
+      dockerfile: backend/user-service/Dockerfile
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55.0 -XX:ActiveProcessorCount=2 -Duser.timezone=UTC
+      DB_PASSWORD: ${USER_DB_PASSWORD:?Generate a local .env first}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://127.0.0.1:${FRONTEND_PORT:-4173},http://localhost:${FRONTEND_PORT:-4173},http://127.0.0.1:5173,http://localhost:5173}
+      AUTH_SECURE_COOKIE: ${AUTH_SECURE_COOKIE:-false}
+      CLIPSTREAM_ADMIN_ALIAS_ACCOUNT: ${CLIPSTREAM_ADMIN_ALIAS_ACCOUNT:-}
+      RABBITMQ_USER: clipstream
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Generate a local .env first}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, -o, /dev/null, 'http://127.0.0.1:8081/actuator/health']
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+    restart: on-failure
+    mem_limit: 512m
+  video-service:
+    build:
+      context: .
+      dockerfile: backend/video-service/Dockerfile
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55.0 -XX:ActiveProcessorCount=2 -Duser.timezone=UTC
+      DB_PASSWORD: ${VIDEO_DB_PASSWORD:?Generate a local .env first}
+      RABBITMQ_USER: clipstream
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Generate a local .env first}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - video-media:/srv/clipstream/media
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, -o, /dev/null, 'http://127.0.0.1:8082/actuator/health']
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+    restart: on-failure
+    mem_limit: 768m
+  feed-service:
+    build:
+      context: .
+      dockerfile: backend/feed-service/Dockerfile
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55.0 -XX:ActiveProcessorCount=2 -Duser.timezone=UTC
+      DB_PASSWORD: ${FEED_DB_PASSWORD:?Generate a local .env first}
+      RABBITMQ_USER: clipstream
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Generate a local .env first}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, -o, /dev/null, 'http://127.0.0.1:8083/actuator/health']
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+    restart: on-failure
+    mem_limit: 512m
+  engagement-service:
+    build:
+      context: .
+      dockerfile: backend/engagement-service/Dockerfile
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55.0 -XX:ActiveProcessorCount=2 -Duser.timezone=UTC
+      DB_PASSWORD: ${ENGAGEMENT_DB_PASSWORD:?Generate a local .env first}
+      RABBITMQ_USER: clipstream
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Generate a local .env first}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, -o, /dev/null, 'http://127.0.0.1:8084/actuator/health']
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+    restart: on-failure
+    mem_limit: 512m
+  analytics-service:
+    build:
+      context: .
+      dockerfile: backend/analytics-service/Dockerfile
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=55.0 -XX:ActiveProcessorCount=2 -Duser.timezone=UTC
+      DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Generate a local .env first}
+      RABBITMQ_USER: clipstream
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Generate a local .env first}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, -o, /dev/null, 'http://127.0.0.1:8085/actuator/health']
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+    restart: on-failure
+    mem_limit: 512m
+  frontend:
+    build: ./frontend
+    ports:
+      - 127.0.0.1:${FRONTEND_PORT:-4173}:8080
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, --spider, 'http://127.0.0.1:8080/']
+      interval: 10s
+      timeout: 3s
+      retries: 8
+    mem_limit: 128m
+volumes:
+  mysql-data:
+  rabbit-data:
+  video-media:
+  identity-keys:

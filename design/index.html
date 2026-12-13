@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>ClipStream · Design prototype</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="prototype.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#home"><span class="logo" aria-hidden="true">▶</span>ClipStream</a>
+      <nav aria-label="Main navigation" id="navigation"></nav>
+      <div class="account"><button class="text" data-go="settings">Settings</button><button class="text" data-go="login">Sign in</button></div>
+    </aside>
+    <main id="main" tabindex="-1"></main>
+    <aside class="discover" aria-label="Discover more">
+      <span class="preview">DESIGN PROTOTYPE</span>
+      <h2>Trending topics</h2>
+      <div class="topics">
+        <button data-topic="outdoors"><strong>#outdoors</strong><small>Nature &amp; Travel</small></button>
+        <button data-topic="cinematic"><strong>#cinematic</strong><small>Film &amp; Photography</small></button>
+        <button data-topic="behindthescenes"><strong>#behindthescenes</strong><small>Creative process</small></button>
+      </div>
+      <h2>Creator tools</h2>
+      <div class="tools"><button data-go="analytics">Creator analytics <span>↗</span></button><button data-go="admin">Moderation preview <span>↗</span></button></div>
+    </aside>
+  </div>
+  <dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+  <p id="status" role="status" class="toast" hidden></p>
+</body>
+</html>

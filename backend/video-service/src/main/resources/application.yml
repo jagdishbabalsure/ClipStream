@@ -1,0 +1,60 @@
+server:
+  port: 8082
+  shutdown: graceful
+spring:
+  mvc:
+    problemdetails:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:100MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:102MB}
+      file-size-threshold: 0
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: 'urn:clipstream:user'
+          audiences: clipstream-api
+          jwk-set-uri: ${USER_SERVICE_URL:http://user-service:8081}/internal/auth/jwks
+  application:
+    name: video-service
+  datasource:
+    url: ${DB_URL:jdbc:mysql://mysql:3306/video_db}
+    username: ${DB_USERNAME:video_app}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 3000
+  flyway:
+    connect-retries: 5
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
+    connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+clipstream:
+  media:
+    root: ${MEDIA_ROOT:/srv/clipstream/media}
+    max-source-ms: ${UPLOAD_MAX_SOURCE_MS:120000}
